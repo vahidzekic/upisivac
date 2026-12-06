@@ -47,6 +47,24 @@ fn rerr(e: std::io::Error) -> String {
     trf!("Greška pri čitanju diska: {}", "Error reading the disk: {}", e)
 }
 
+/// Isprazni keš diska. macOS: `sync_all` koristi F_FULLFSYNC, koji sirovi disk ne podržava (ENOTTY),
+/// pa se koristi običan fsync.
+fn sync(dev: &File) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::io::AsRawFd;
+        if unsafe { libc::fsync(dev.as_raw_fd()) } != 0 {
+            let e = std::io::Error::last_os_error();
+            if !matches!(e.raw_os_error(), Some(libc::ENOTTY) | Some(libc::EINVAL) | Some(libc::ENOTSUP)) {
+                return Err(e);
+            }
+        }
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    dev.sync_all()
+}
+
 /// Upiši sliku na otvoren disk (i proveri ako `verify`). `st` se ažurira i šalje u `sink`.
 pub fn write_image(
     img: &Path,
@@ -112,7 +130,7 @@ pub fn write_image(
         dev.flush().map_err(werr)?;
         Ok((len, h.digest()))
     })?;
-    dev.sync_all().map_err(werr)?;
+    sync(dev).map_err(werr)?;
     st.done = st.total;
     st.write_secs = t0.elapsed().as_secs_f64();
     sink.set(st);
