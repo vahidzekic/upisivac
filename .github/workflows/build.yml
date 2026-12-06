@@ -38,7 +38,7 @@ jobs:
 
   macos:
     needs: test-image
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -94,7 +94,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $vhd = "$env:RUNNER_TEMP\proba.vhd"
-          "create vdisk file=`"$vhd`" maximum=64 type=fixed`nattach vdisk file=`"$vhd`"" | Set-Content -Encoding ascii dp.txt
+          "create vdisk file=`"$vhd`" maximum=64 type=fixed`nselect vdisk file=`"$vhd`"`nattach vdisk" | Set-Content -Encoding ascii dp.txt
           diskpart /s dp.txt
           Start-Sleep 3
           $n = (Get-Disk | Where-Object { $_.BusType -eq 'File Backed Virtual' } | Select-Object -First 1).Number
