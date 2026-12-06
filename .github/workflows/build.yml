@@ -1,0 +1,143 @@
+name: build
+
+# Na svaki push: prevodi i testira (i pravi upis na virtuelni disk) za macOS i Windows.
+# Na tag v*: pravi i GitHub izdanje sa Upisivac-macOS.zip i Upisivac-Windows.exe.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-image:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Probna slika (MBR + FAT particija + nasumični podaci)
+        run: |
+          set -eux
+          truncate -s 48M test.img
+          printf 'label: dos\nstart=2048, size=40960, type=c\n' | sfdisk test.img
+          sudo apt-get install -y dosfstools >/dev/null
+          mkfs.vfat -n PROBA --offset 2048 test.img 20480
+          head -c 20M /dev/urandom > rnd.bin
+          dd if=rnd.bin of=test.img bs=1M seek=24 conv=notrunc
+          xz -1 -k test.img
+          echo "rig.txt proba $(date)" > dodatni.txt
+          sha256sum test.img
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-image
+          path: |
+            test.img
+            test.img.xz
+            dodatni.txt
+
+  macos:
+    needs: test-image
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - run: cargo test --release
+      - run: bash scripts/build-mac.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-image
+          path: t
+      - name: Upis na virtuelni disk (hdiutil)
+        run: |
+          set -eux
+          BIN="dist/Upisivač.app/Contents/MacOS/upisivac"
+          "$BIN" --version
+          hdiutil create -size 64m -layout NONE -type UDIF t/prazan.dmg
+          DEV=$(hdiutil attach -nomount t/prazan.dmg | awk 'NR==1{print $1}')
+          D=${DEV#/dev/}
+          UPISIVAC_TEST=1 "$BIN" lista
+          sudo UPISIVAC_TEST=1 "$BIN" --en write t/test.img.xz "$D" --file t/dodatni.txt --yes
+          # disk je izbačen; zakači ponovo i proveri sadržaj
+          hdiutil detach "$DEV" 2>/dev/null || true
+          DEV=$(hdiutil attach -nomount t/prazan.dmg | awk 'NR==1{print $1}')
+          sudo dd if="$DEV" of=t/procitano.img bs=1m count=48
+          # prvih 1 MiB + kraj (FAT je izmenjen kopiranjem fajla) – uporedi tabelu particija i nasumične podatke
+          cmp -n 512 t/test.img t/procitano.img
+          cmp -i 25165824 -n 20971520 t/test.img t/procitano.img
+          hdiutil detach "$DEV"
+          hdiutil attach t/prazan.dmg
+          ls -la /Volumes/PROBA
+          cmp t/dodatni.txt /Volumes/PROBA/dodatni.txt
+          hdiutil detach /Volumes/PROBA
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/Upisivac-macOS.zip
+
+  windows:
+    needs: test-image
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --release
+      - run: cargo build --release
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-image
+          path: t
+      - name: Upis na virtuelni disk (VHD)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vhd = "$env:RUNNER_TEMP\proba.vhd"
+          "create vdisk file=`"$vhd`" maximum=64 type=fixed`nattach vdisk file=`"$vhd`"" | Set-Content -Encoding ascii dp.txt
+          diskpart /s dp.txt
+          Start-Sleep 3
+          $n = (Get-Disk | Where-Object { $_.BusType -eq 'File Backed Virtual' } | Select-Object -First 1).Number
+          "disk: $n"
+          $env:UPISIVAC_TEST = '1'
+          $exe = "$PWD\target\release\upisivac.exe"
+          $p = Start-Process $exe -ArgumentList 'list' -Wait -PassThru -NoNewWindow -RedirectStandardOutput list.txt
+          Get-Content list.txt
+          $p = Start-Process $exe -ArgumentList '--en','write','t\test.img.xz',"$n",'--file','t\dodatni.txt','--yes' -Wait -PassThru -NoNewWindow -RedirectStandardOutput out.txt -RedirectStandardError err.txt
+          Get-Content out.txt; Get-Content err.txt
+          if ($p.ExitCode -ne 0) { throw "upisivac exit $($p.ExitCode)" }
+          Start-Sleep 2
+          $v = Get-Partition -DiskNumber $n | Get-Volume | Where-Object FileSystemType -match 'FAT' | Select-Object -First 1
+          $v | Format-List
+          $f = "$($v.DriveLetter):\dodatni.txt"
+          if (-not (Test-Path $f)) { throw "nema $f" }
+          if ((Get-FileHash $f).Hash -ne (Get-FileHash t\dodatni.txt).Hash) { throw "fajl se razlikuje" }
+          "OK: upis na VHD je ispravan"
+      - name: Izdanje (fajl)
+        shell: pwsh
+        run: Copy-Item target\release\upisivac.exe Upisivac-Windows.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: Upisivac-Windows.exe
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [macos, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: a
+      - name: GitHub izdanje
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eux
+          mkdir out
+          cp a/macos/Upisivac-macOS.zip a/windows/Upisivac-Windows.exe out/
+          (cd out && sha256sum * > SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" out/* --title "Upisivač $GITHUB_REF_NAME" --notes-file docs/izdanje.md

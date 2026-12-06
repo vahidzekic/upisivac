@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="sr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Upisivač – upiši .img i .iso na USB</title>
+<meta name="description" content="Upisivač upisuje .img i .iso slike (i .xz, .gz, .zip) na USB fleš. Besplatan program za macOS i Windows.">
+<link rel="icon" href="icon.png">
+<style>
+:root{--bg:#f6f8f7;--card:#fff;--ink:#14201c;--muted:#5b6b66;--line:#dfe6e3;--accent:#1f8a70;--accent-ink:#fff;--soft:#e6f3ef}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1513;--card:#161e1b;--ink:#e7efec;--muted:#93a5a0;--line:#26322e;--accent:#2fa886;--accent-ink:#05110d;--soft:#13261f}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Ubuntu,sans-serif}
+.wrap{max-width:980px;margin:0 auto;padding:0 20px}
+header{display:flex;align-items:center;justify-content:space-between;padding:20px 0}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:20px}
+.brand img{width:34px;height:34px}
+.lang button{background:none;border:1px solid var(--line);color:var(--muted);border-radius:8px;padding:4px 10px;cursor:pointer;font:inherit;font-size:14px}
+.lang button.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.hero{display:grid;grid-template-columns:1.1fr .9fr;gap:40px;align-items:center;padding:30px 0 50px}
+h1{font-size:44px;line-height:1.1;margin:0 0 14px;letter-spacing:-.02em}
+.lead{color:var(--muted);font-size:19px;margin:0 0 26px}
+.dl{display:flex;flex-wrap:wrap;gap:12px}
+.btn{display:inline-flex;flex-direction:column;padding:12px 20px;border-radius:12px;text-decoration:none;border:1px solid var(--line);color:var(--ink);background:var(--card);min-width:200px}
+.btn b{font-size:17px}.btn small{color:var(--muted)}
+.btn.main{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.main small{color:inherit;opacity:.8}
+.note{margin-top:14px;font-size:14px;color:var(--muted)}
+.shot{width:100%;border-radius:12px;border:1px solid var(--line);box-shadow:0 18px 50px rgba(0,0,0,.18)}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:46px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.card h3{margin:0 0 6px;font-size:17px}.card p{margin:0;color:var(--muted);font-size:15px}
+h2{font-size:26px;margin:0 0 14px}
+ol{padding-left:22px}ol li{margin:6px 0}
+code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px}
+pre{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;overflow:auto}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin-bottom:46px}
+footer{border-top:1px solid var(--line);padding:22px 0 40px;color:var(--muted);font-size:14px}
+footer a,a{color:var(--accent)}
+[data-en]{display:none}
+html[lang=en] [data-en]{display:revert}html[lang=en] [data-sr]{display:none}
+@media (max-width:760px){.hero,.two{grid-template-columns:1fr}.grid{grid-template-columns:1fr}h1{font-size:34px}.btn{min-width:0;flex:1}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="brand"><img src="icon.png" alt="">Upisivač</div>
+  <div class="lang"><button id="sr" class="on">SR</button> <button id="en">EN</button></div>
+</header>
+
+<section class="hero">
+  <div>
+    <h1><span data-sr>Upiši .img i .iso na USB fleš</span><span data-en>Write .img and .iso images to USB</span></h1>
+    <p class="lead">
+      <span data-sr>Mali, besplatan program za macOS i Windows. Izaberi sliku, izaberi fleš, klikni „Upiši“. Upisivač sam raspakuje .xz, .gz i .zip i proveri da je sve tačno upisano.</span>
+      <span data-en>A small, free app for macOS and Windows. Pick an image, pick a drive, click “Write”. It unpacks .xz, .gz and .zip on the fly and verifies everything after writing.</span>
+    </p>
+    <div class="dl">
+      <a class="btn" id="mac" href="https://github.com/vahidzekic/upisivac/releases/latest/download/Upisivac-macOS.zip"><b>macOS</b><small data-sr>Apple Silicon i Intel · .zip</small><small data-en>Apple Silicon &amp; Intel · .zip</small></a>
+      <a class="btn" id="win" href="https://github.com/vahidzekic/upisivac/releases/latest/download/Upisivac-Windows.exe"><b>Windows</b><small data-sr>Windows 10/11 · .exe</small><small data-en>Windows 10/11 · .exe</small></a>
+    </div>
+    <p class="note">
+      <span data-sr>Bez instalacije. <a href="https://github.com/vahidzekic/upisivac/releases/latest">Sva izdanja i kontrolne sume</a> · <a href="https://github.com/vahidzekic/upisivac">izvorni kod</a> (MIT)</span>
+      <span data-en>No installation. <a href="https://github.com/vahidzekic/upisivac/releases/latest">All releases and checksums</a> · <a href="https://github.com/vahidzekic/upisivac">source code</a> (MIT)</span>
+    </p>
+  </div>
+  <img class="shot" src="screenshot.jpg" alt="Upisivač">
+</section>
+
+<section class="grid">
+  <div class="card"><h3 data-sr>Bezbedno</h3><h3 data-en>Safe</h3>
+    <p data-sr>Nudi samo USB fleševe i SD kartice. Unutrašnji i sistemski disk nikad, a diskove veće od 256 GB tek kad to izričito uključiš.</p>
+    <p data-en>Only USB drives and SD cards are offered. Never internal or system disks, and disks over 256 GB only when you turn it on.</p></div>
+  <div class="card"><h3 data-sr>Proverava upisano</h3><h3 data-en>Verifies</h3>
+    <p data-sr>Posle upisa čita fleš nazad i poredi sa slikom. Ako se razlikuje, odmah javlja da fleš možda nije ispravan.</p>
+    <p data-en>After writing it reads the drive back and compares it with the image, so a faulty drive is caught right away.</p></div>
+  <div class="card"><h3 data-sr>Dodatni fajl</h3><h3 data-en>Extra file</h3>
+    <p data-sr>Opciono kopira tvoj fajl na prvu FAT particiju posle upisa – npr. podešavanja riga (rig.txt) ili Raspberry Pi konfiguraciju.</p>
+    <p data-en>Optionally copies your file to the first FAT partition after writing – e.g. a rig config (rig.txt) or Raspberry Pi settings.</p></div>
+</section>
+
+<section class="two">
+  <div>
+    <h2 data-sr>Prvo pokretanje</h2><h2 data-en>First start</h2>
+    <ol data-sr>
+      <li><b>macOS:</b> raspakuj zip, pa desni klik na <code>Upisivač.app</code> → <b>Otvori</b> (program nije potpisan Apple sertifikatom). Pri upisu macOS traži tvoju lozinku.</li>
+      <li><b>Windows:</b> pokreni <code>Upisivac-Windows.exe</code> i dozvoli administratorska prava. Ako se pojavi SmartScreen: <b>Više informacija → Ipak pokreni</b>.</li>
+      <li>Windows instalacione ISO slike ne rade ovim načinom upisa; Linux i većina drugih ISO slika rade.</li>
+    </ol>
+    <ol data-en>
+      <li><b>macOS:</b> unzip, then right-click <code>Upisivač.app</code> → <b>Open</b> (the app is not signed with an Apple certificate). macOS asks for your password when writing.</li>
+      <li><b>Windows:</b> run <code>Upisivac-Windows.exe</code> and allow administrator rights. If SmartScreen appears: <b>More info → Run anyway</b>.</li>
+      <li>Windows installation ISOs don't work with this kind of writing; Linux and most other ISOs do.</li>
+    </ol>
+  </div>
+  <div>
+    <h2 data-sr>Komandna linija</h2><h2 data-en>Command line</h2>
+<pre data-sr>upisivac lista
+upisivac upisi slika.img.xz disk4 --fajl rig.txt
+# macOS: sa sudo</pre>
+<pre data-en>upisivac --en list
+upisivac --en write image.img.xz disk4 --file config.txt
+# macOS: with sudo</pre>
+  </div>
+</section>
+
+<footer>
+  <span data-sr>Upisivač je otvorenog koda (MIT). Upisuj samo na fleš koji možeš da obrišeš – svi podaci na njemu se brišu.</span>
+  <span data-en>Upisivač is open source (MIT). Only write to a drive you can erase – all data on it is lost.</span>
+</footer>
+</div>
+<script>
+(function(){
+  var h=document.documentElement,sr=document.getElementById('sr'),en=document.getElementById('en');
+  function set(l){h.lang=l;sr.classList.toggle('on',l==='sr');en.classList.toggle('on',l==='en');try{localStorage.setItem('lang',l)}catch(e){}}
+  var saved=null;try{saved=localStorage.getItem('lang')}catch(e){}
+  var nav=(navigator.language||'').toLowerCase();
+  set(saved||(/^(sr|hr|bs|sh|me|cnr)/.test(nav)?'sr':'en'));
+  sr.onclick=function(){set('sr')};en.onclick=function(){set('en')};
+  var p=(navigator.userAgentData&&navigator.userAgentData.platform||navigator.platform||'').toLowerCase();
+  document.getElementById(/win/.test(p)?'win':'mac').classList.add('main');
+})();
+</script>
+</body>
+</html>
