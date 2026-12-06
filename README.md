@@ -31,11 +31,11 @@ upisivac upisi <slika> <disk> [--fajl rig.txt] [--bez-provere] [--veliki] [--da]
 upisivac --en list | write …            (engleski)
 ```
 
-Na macOS-u `upisi` pokreni sa `sudo`. Program sa jednom putanjom (`upisivac slika.img`) otvara prozor sa tom slikom.
+Na macOS-u `upisi` traži lozinku u macOS prozoru (može i sa `sudo`). Program sa jednom putanjom (`upisivac slika.img`) otvara prozor sa tom slikom.
 
 ## Kako radi
 
-- **macOS:** spisak diskova iz `diskutil`; upis na `/dev/rdiskN` radi isti program pokrenut sa administratorskim pravima (macOS prozor za lozinku).
+- **macOS:** spisak diskova iz `diskutil`; program radi kao običan korisnik, a `/dev/rdiskN` otvara Apple-ov `authopen` (macOS prozor za lozinku) i predaje ga programu. Zato slika može da bude bilo gde, i u Desktop/Downloads.
 - **Windows:** spisak iz `Get-Disk` (samo USB/SD); particije fleša se zaključaju i odmontiraju, pa se piše na `\\.\PhysicalDriveN`.
 - Prvi blok slike (tabela particija) upisuje se poslednji, da sistem ne bi montirao nove particije dok upis traje.
 

@@ -17,10 +17,6 @@ mod write;
 fn main() {
     i18n::detect();
     let args: Vec<String> = std::env::args().collect();
-    #[cfg(target_os = "macos")]
-    if args.get(1).map(String::as_str) == Some("--helper") {
-        std::process::exit(mac::helper_main(&args[2..]));
-    }
     // macOS pri pokretanju iz Findera nekad doda -psn_… argument
     let rest: Vec<String> = args.iter().skip(1).filter(|a| !a.starts_with("-psn_")).cloned().collect();
     // jedna putanja do fajla: otvori prozor sa tom slikom

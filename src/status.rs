@@ -1,10 +1,8 @@
-//! Stanje upisa. Na macOS-u upis radi poseban proces sa administratorskim pravima,
-//! pa stanje putuje kroz JSON fajl (FileSink); u prozoru se drži u memoriji (MemSink).
+//! Stanje upisa: u prozoru se drži u memoriji (MemSink), u terminalu se ispisuje (StdoutSink).
 
 use crate::i18n::tr;
 use serde::{Deserialize, Serialize};
 use std::io::Write;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -36,10 +34,6 @@ impl Phase {
             Phase::Failed => tr!("Greška", "Error"),
             Phase::Cancelled => tr!("Prekinuto", "Cancelled"),
         }
-    }
-
-    pub fn finished(self) -> bool {
-        matches!(self, Phase::Done | Phase::Failed | Phase::Cancelled)
     }
 }
 
@@ -92,36 +86,6 @@ impl Sink for MemSink {
     }
     fn stop(&self) -> bool {
         self.cancel.load(Ordering::Relaxed)
-    }
-}
-
-/// Stanje u JSON fajlu (pomoćni proces na macOS-u). Prekid = postoji fajl `stop`.
-pub struct FileSink {
-    pub path: PathBuf,
-    pub stop: PathBuf,
-    last: Mutex<(Instant, Phase)>,
-}
-
-impl FileSink {
-    pub fn new(path: PathBuf, stop: PathBuf) -> Self {
-        Self { path, stop, last: Mutex::new((Instant::now() - Duration::from_secs(1), Phase::Idle)) }
-    }
-}
-
-impl Sink for FileSink {
-    fn set(&self, s: &Status) {
-        let mut l = self.last.lock().unwrap();
-        if l.1 == s.phase && l.0.elapsed() < Duration::from_millis(250) && !s.phase.finished() {
-            return;
-        }
-        *l = (Instant::now(), s.phase);
-        let tmp = self.path.with_extension("tmp");
-        if std::fs::write(&tmp, serde_json::to_vec(s).unwrap_or_default()).is_ok() {
-            let _ = std::fs::rename(&tmp, &self.path);
-        }
-    }
-    fn stop(&self) -> bool {
-        self.stop.exists()
     }
 }
 

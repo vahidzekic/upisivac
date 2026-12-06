@@ -20,7 +20,7 @@ fn help() {
              upisivac write <image> <disk> [--file F] [--no-verify] [--allow-large] [--yes]\n\n\
              <disk> is the id from `list` (macOS: disk4, Windows: 2).\n\
              --file F       after writing, copy F to the first FAT partition (e.g. rig.txt)\n\
-             On macOS run `write` with sudo.",
+             On macOS `write` asks for your password (or run it with sudo).",
             v = env!("CARGO_PKG_VERSION")
         );
     } else {
@@ -31,7 +31,7 @@ fn help() {
              upisivac upisi <slika> <disk> [--fajl F] [--bez-provere] [--veliki] [--da]\n\n\
              <disk> je oznaka iz `lista` (macOS: disk4, Windows: 2).\n\
              --fajl F       posle upisa kopiraj F na prvu FAT particiju (npr. rig.txt)\n\
-             Na macOS-u `upisi` pokreni sa sudo.",
+             Na macOS-u `upisi` traži tvoju lozinku (ili ga pokreni sa sudo).",
             v = env!("CARGO_PKG_VERSION")
         );
     }
@@ -112,11 +112,6 @@ fn write(a: &[String]) -> i32 {
         help();
         return 2;
     }
-    #[cfg(unix)]
-    if unsafe { libc::geteuid() } != 0 {
-        eprintln!("{}", tr!("Upis traži administratorska prava: pokreni sa sudo.", "Writing needs administrator rights: run it with sudo."));
-        return 1;
-    }
     let img = PathBuf::from(&pos[0]);
     let info = match crate::image::inspect(&img) {
         Ok(i) => i,
@@ -177,6 +172,9 @@ fn write(a: &[String]) -> i32 {
             );
             if let Some(c) = st.copied {
                 println!("{}", trf!("Kopirano: {}", "Copied: {}", c));
+            }
+            if st.ejected {
+                println!("{}", tr!("Fleš je izbačen – možeš da ga izvadiš.", "The drive was ejected – you can remove it."));
             }
             0
         }

@@ -122,9 +122,6 @@ impl App {
                 cancel: sh.cancel.clone(),
                 repaint: Some(Box::new(move || c3.request_repaint())),
             };
-            #[cfg(target_os = "macos")]
-            crate::mac::run_elevated(&job, &sink);
-            #[cfg(not(target_os = "macos"))]
             crate::write::flash_here(&job, &sink);
             sh.busy.store(false, Ordering::Relaxed);
             sh.refresh.store(true, Ordering::Relaxed);

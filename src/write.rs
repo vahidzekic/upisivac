@@ -171,7 +171,10 @@ pub fn write_image(
     Ok(())
 }
 
-/// Ceo upis na ovom računaru (proces mora imati administratorska prava).
+/// Korisnik nije dao lozinku (macOS).
+pub const NO_AUTH: &str = "\u{0}noauth";
+
+/// Ceo upis na ovom računaru.
 pub fn flash_here(job: &Job, sink: &dyn Sink) -> Status {
     let mut st = Status { phase: Phase::Prepare, ..Default::default() };
     sink.set(&st);
@@ -186,6 +189,10 @@ pub fn flash_here(job: &Job, sink: &dyn Sink) -> Status {
     };
     match r {
         Ok(()) => st.phase = Phase::Done,
+        Err(e) if e == NO_AUTH => {
+            st.phase = Phase::Cancelled;
+            st.msg = tr!("Dozvola nije data – ništa nije upisano.", "Permission was not given – nothing was written.").into();
+        }
         Err(e) if e == CANCEL => {
             st.phase = Phase::Cancelled;
             st.msg = tr!(
@@ -325,5 +332,24 @@ mod tests {
         let i = crate::image::inspect(&p).unwrap();
         assert!(i.iso && !i.boot_sig && i.warning().is_some());
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn xz_size_from_index() {
+        let d = dir();
+        let raw = data(3 * 1024 * 1024 + 123);
+        let p = pack(&d, &raw, ".xz");
+        assert_eq!(image::xz_size(&p), Some(raw.len() as u64));
+        // dva toka sa nulama između (xz to dozvoljava)
+        let one = std::fs::read(&p).unwrap();
+        let mut two = one.clone();
+        two.extend_from_slice(&[0u8; 8]);
+        two.extend_from_slice(&one);
+        let p2 = d.join("dva.img.xz");
+        std::fs::write(&p2, &two).unwrap();
+        assert_eq!(image::xz_size(&p2), Some(2 * raw.len() as u64));
+        assert_eq!(image::inspect(&p2).unwrap().size, Some(2 * raw.len() as u64));
+        std::fs::write(&p2, b"nije xz").unwrap();
+        assert_eq!(image::xz_size(&p2), None);
     }
 }

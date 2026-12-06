@@ -1,3 +1,5 @@
+**Novo u 1.0.1:** na novijem macOS-u upis više ne pada sa „Operation not permitted“ (disk otvara Apple-ov `authopen`, slika može biti i u Desktop/Downloads). Tačan procenat za `.xz` slike. · *New in 1.0.1: writing no longer fails with “Operation not permitted” on recent macOS; accurate progress for `.xz` images.*
+
 **Upisivač** upisuje `.img` i `.iso` slike (i spakovane `.xz`, `.gz`, `.zip`) na USB fleš – za macOS i Windows.
 
 | Sistem | Fajl |

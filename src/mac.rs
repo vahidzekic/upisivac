@@ -1,15 +1,18 @@
 //! macOS: diskutil za spisak diskova, upis na /dev/rdiskN.
-//! Prozor radi kao običan korisnik; upis radi isti program pokrenut sa `--helper`
-//! preko osascript "with administrator privileges" (korisnik upiše lozinku u macOS prozor).
+//! Program radi kao običan korisnik. Disk otvara Apple-ov /usr/libexec/authopen
+//! (pita lozinku u macOS prozoru) i šalje nam otvoren fajl deskriptor. Tako slika
+//! može da bude bilo gde (i u Desktop/Downloads), a macOS ne blokira pristup disku.
 
 use crate::disks::{self, Disk};
-use crate::i18n::{english, tr, trf};
-use crate::status::{FileSink, MemSink, Phase, Sink, Status};
+use crate::i18n::{tr, trf};
+use crate::status::{Phase, Sink, Status};
 use crate::write::{self, Job};
 use plist::Value;
-use std::path::{Path, PathBuf};
+use std::fs::File;
+use std::os::fd::FromRawFd;
+use std::os::unix::process::ExitStatusExt;
+use std::path::PathBuf;
 use std::process::Command;
-use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 const DISKUTIL: &str = "/usr/sbin/diskutil";
@@ -159,11 +162,11 @@ pub fn flash(job: &Job, sink: &dyn Sink, st: &mut Status) -> Result<(), String> 
             e
         )
     })?;
-    let mut dev = std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(format!("/dev/r{id}"))
-        .map_err(|e| trf!("Ne mogu da otvorim disk: {}", "Can't open the disk: {}", e))?;
+    st.phase = Phase::Auth;
+    sink.set(st);
+    let mut dev = open_disk(&format!("/dev/r{id}"))?;
+    st.phase = Phase::Prepare;
+    sink.set(st);
     write::write_image(&job.image, &mut dev, d.size, job.verify, sink, st)?;
     drop(dev);
 
@@ -197,124 +200,68 @@ pub fn flash(job: &Job, sink: &dyn Sink, st: &mut Status) -> Result<(), String> 
     Ok(())
 }
 
-/// `upisivac --helper <status.json> <slika> <disk> <dodatni|""> <provera 0/1> <veliki 0/1> <en 0/1>`
-pub fn helper_main(a: &[String]) -> i32 {
-    if a.len() < 7 {
-        eprintln!("--helper: nedostaju argumenti");
-        return 2;
-    }
-    crate::i18n::set_english(a[6] == "1");
-    let status = PathBuf::from(&a[0]);
-    let sink = FileSink::new(status.clone(), status.with_file_name("stop"));
-    let job = Job {
-        image: PathBuf::from(&a[1]),
-        disk: a[2].clone(),
-        extra: if a[3].is_empty() { None } else { Some(PathBuf::from(&a[3])) },
-        verify: a[4] == "1",
-        allow_large: a[5] == "1",
-    };
-    let st = write::flash_here(&job, &sink);
-    if st.phase == Phase::Done { 0 } else { 1 }
-}
-
-fn shq(s: &str) -> String {
-    format!("'{}'", s.replace('\'', r"'\''"))
-}
-
-fn asq(s: &str) -> String {
-    s.replace('\\', "\\\\").replace('"', "\\\"")
-}
-
-/// Pokreni upis sa administratorskim pravima i prati ga (iz prozora).
-pub fn run_elevated(job: &Job, sink: &MemSink) -> Status {
-    let mut st = Status { phase: Phase::Auth, ..Default::default() };
-    sink.set(&st);
-    let exe = match std::env::current_exe() {
-        Ok(e) => e,
-        Err(e) => {
-            st.phase = Phase::Failed;
-            st.msg = e.to_string();
-            sink.set(&st);
-            return st;
+/// Otvori disk za čitanje i pisanje. Kao root direktno, inače preko authopen.
+fn open_disk(path: &str) -> Result<File, String> {
+    if unsafe { libc::geteuid() } == 0 {
+        if let Ok(f) = std::fs::OpenOptions::new().read(true).write(true).open(path) {
+            return Ok(f);
         }
-    };
-    let dir = std::env::temp_dir().join(format!("upisivac-{}-{}", std::process::id(), Instant::now().elapsed().as_nanos()));
-    let _ = std::fs::create_dir_all(&dir);
-    let status = dir.join("status.json");
-    let stop = dir.join("stop");
-    let p = |x: &Path| x.display().to_string();
-    let args = [
-        p(&exe),
-        "--helper".into(),
-        p(&status),
-        p(&job.image),
-        job.disk.clone(),
-        job.extra.as_deref().map(p).unwrap_or_default(),
-        if job.verify { "1" } else { "0" }.into(),
-        if job.allow_large { "1" } else { "0" }.into(),
-        if english() { "1" } else { "0" }.into(),
-    ];
-    let cmd = args.iter().map(|a| shq(a)).collect::<Vec<_>>().join(" ");
-    let prompt = tr!(
-        "Upisivač traži dozvolu da upiše sliku na USB disk.",
-        "Upisivač needs permission to write the image to the USB drive."
-    );
-    let script = format!(
-        "do shell script \"{}\" with prompt \"{}\" with administrator privileges",
-        asq(&cmd),
-        asq(prompt)
-    );
-    let child = Command::new("/usr/bin/osascript")
-        .arg("-e")
-        .arg(script)
-        .stdout(std::process::Stdio::null())
+    }
+    authopen(path).map_err(|e| trf!("Ne mogu da otvorim disk: {}", "Can't open the disk: {}", e))
+}
+
+/// `authopen -stdoutpipe -o O_RDWR <put>`: dobijamo fd preko SCM_RIGHTS.
+fn authopen(path: &str) -> Result<File, String> {
+    let mut sv = [0i32; 2];
+    if unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_STREAM, 0, sv.as_mut_ptr()) } != 0 {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    let (ours, theirs) = (sv[0], sv[1]);
+    let out = unsafe { std::process::Stdio::from_raw_fd(theirs) };
+    let child = Command::new("/usr/libexec/authopen")
+        .args(["-stdoutpipe", "-o", &libc::O_RDWR.to_string(), path])
+        .stdin(std::process::Stdio::null())
+        .stdout(out)
         .stderr(std::process::Stdio::piped())
         .spawn();
     let mut child = match child {
         Ok(c) => c,
         Err(e) => {
-            st.phase = Phase::Failed;
-            st.msg = format!("osascript: {e}");
-            sink.set(&st);
-            return st;
+            unsafe { libc::close(ours) };
+            return Err(format!("authopen: {e}"));
         }
     };
-    let read = |st: &mut Status| {
-        if let Ok(b) = std::fs::read(&status) {
-            if let Ok(s) = serde_json::from_slice::<Status>(&b) {
-                *st = s;
-                return true;
+    // primi fd
+    let mut byte = [0u8; 64];
+    let mut cbuf = [0u64; 8];
+    let mut iov = libc::iovec { iov_base: byte.as_mut_ptr().cast(), iov_len: byte.len() };
+    let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
+    msg.msg_iov = &mut iov;
+    msg.msg_iovlen = 1;
+    msg.msg_control = cbuf.as_mut_ptr().cast();
+    msg.msg_controllen = std::mem::size_of_val(&cbuf) as _;
+    let n = unsafe { libc::recvmsg(ours, &mut msg, 0) };
+    let mut fd = -1;
+    if n >= 0 {
+        unsafe {
+            let c = libc::CMSG_FIRSTHDR(&msg);
+            if !c.is_null() && (*c).cmsg_level == libc::SOL_SOCKET && (*c).cmsg_type == libc::SCM_RIGHTS {
+                fd = std::ptr::read_unaligned(libc::CMSG_DATA(c) as *const i32);
             }
         }
-        false
-    };
-    loop {
-        if sink.cancel.load(Ordering::Relaxed) && !stop.exists() {
-            let _ = std::fs::write(&stop, b"1");
-        }
-        if read(&mut st) {
-            sink.set(&st);
-        }
-        match child.try_wait() {
-            Ok(Some(_)) | Err(_) => break,
-            Ok(None) => std::thread::sleep(Duration::from_millis(200)),
-        }
     }
+    unsafe { libc::close(ours) };
+    let status = child.wait().map_err(|e| e.to_string())?;
     let mut err = String::new();
     if let Some(mut e) = child.stderr.take() {
         let _ = std::io::Read::read_to_string(&mut e, &mut err);
     }
-    read(&mut st);
-    if !st.phase.finished() {
-        if err.contains("-128") {
-            st.phase = Phase::Cancelled;
-            st.msg = tr!("Dozvola nije data – ništa nije upisano.", "Permission was not given – nothing was written.").into();
-        } else {
-            st.phase = Phase::Failed;
-            st.msg = if err.trim().is_empty() { tr!("Pomoćni proces je stao.", "The helper process stopped.").into() } else { err.trim().to_string() };
-        }
+    if fd >= 0 {
+        return Ok(unsafe { File::from_raw_fd(fd) });
     }
-    sink.set(&st);
-    let _ = std::fs::remove_dir_all(&dir);
-    st
+    // authopen izlazi sa kodom != 0 i kad korisnik odustane
+    if err.contains("-60006") || err.contains("canceled") || err.contains("cancelled") || status.signal().is_some() || err.trim().is_empty() {
+        return Err(crate::write::NO_AUTH.into());
+    }
+    Err(err.trim().to_string())
 }

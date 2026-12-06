@@ -86,6 +86,63 @@ fn err_open(path: &Path, e: impl std::fmt::Display) -> String {
     trf!("Ne mogu da otvorim {}: {}", "Can't open {}: {}", path.display(), e)
 }
 
+/// Raspakovana veličina .xz fajla iz indeksa na kraju svakog toka (bez raspakivanja).
+pub fn xz_size(path: &Path) -> Option<u64> {
+    use std::io::{Seek, SeekFrom};
+    fn varint(b: &[u8], i: &mut usize) -> Option<u64> {
+        let mut v = 0u64;
+        for k in 0..9 {
+            let x = *b.get(*i)?;
+            *i += 1;
+            v |= u64::from(x & 0x7f) << (7 * k);
+            if x & 0x80 == 0 {
+                return Some(v);
+            }
+        }
+        None
+    }
+    let mut f = File::open(path).ok()?;
+    let mut end = f.metadata().ok()?.len();
+    let mut sum = 0u64;
+    let mut word = [0u8; 4];
+    while end > 0 {
+        // preskoči nule između tokova (Stream Padding)
+        f.seek(SeekFrom::Start(end.checked_sub(4)?)).ok()?;
+        f.read_exact(&mut word).ok()?;
+        if word == [0; 4] {
+            end -= 4;
+            continue;
+        }
+        let mut foot = [0u8; 12];
+        f.seek(SeekFrom::Start(end.checked_sub(12)?)).ok()?;
+        f.read_exact(&mut foot).ok()?;
+        if &foot[10..12] != b"YZ" {
+            return None;
+        }
+        let back = (u64::from(u32::from_le_bytes(foot[4..8].try_into().ok()?)) + 1) * 4;
+        if back > (64 << 20) {
+            return None;
+        }
+        let istart = end.checked_sub(12 + back)?;
+        let mut idx = vec![0u8; back as usize];
+        f.seek(SeekFrom::Start(istart)).ok()?;
+        f.read_exact(&mut idx).ok()?;
+        if idx[0] != 0 {
+            return None;
+        }
+        let mut i = 1;
+        let n = varint(&idx, &mut i)?;
+        let mut blocks = 0u64;
+        for _ in 0..n {
+            let unpadded = varint(&idx, &mut i)?;
+            sum += varint(&idx, &mut i)?;
+            blocks += unpadded.div_ceil(4) * 4;
+        }
+        end = istart.checked_sub(blocks + 12)?;
+    }
+    Some(sum)
+}
+
 /// Otvori sliku i pozovi `f(čitač, ukupno, ime_u_arhivi)`.
 /// `count` broji bajtove fajla na disku (za .zip: raspakovane bajtove), a `ukupno` je njihov zbir.
 pub fn open<T>(
@@ -97,10 +154,17 @@ pub fn open<T>(
     let total = file.metadata().map(|m| m.len()).unwrap_or(0);
     match Kind::of(path) {
         Kind::Raw => f(&mut Counting { inner: BufReader::with_capacity(1 << 20, file), count }, total, None),
-        Kind::Xz => {
-            let r = BufReader::with_capacity(1 << 20, Counting { inner: file, count });
-            f(&mut liblzma::read::XzDecoder::new_multi_decoder(r), total, None)
-        }
+        Kind::Xz => match xz_size(path) {
+            // poznata raspakovana veličina: brojimo raspakovane bajtove (tačan procenat)
+            Some(size) => {
+                let r = liblzma::read::XzDecoder::new_multi_decoder(BufReader::with_capacity(1 << 20, file));
+                f(&mut Counting { inner: r, count }, size, None)
+            }
+            None => {
+                let r = BufReader::with_capacity(1 << 20, Counting { inner: file, count });
+                f(&mut liblzma::read::XzDecoder::new_multi_decoder(r), total, None)
+            }
+        },
         Kind::Gz => {
             let r = BufReader::with_capacity(1 << 20, Counting { inner: file, count });
             f(&mut flate2::read::MultiGzDecoder::new(r), total, None)
@@ -161,7 +225,7 @@ pub fn inspect(path: &Path) -> Result<ImageInfo, String> {
     let lname = lname.trim_end_matches(".xz").trim_end_matches(".gz").to_string();
     let size = match kind {
         Kind::Raw => Some(meta.len()),
-        Kind::Zip => Some(total),
+        Kind::Zip | Kind::Xz => Some(total).filter(|_| kind != Kind::Xz || xz_size(path).is_some()),
         _ => None,
     };
     Ok(ImageInfo {
